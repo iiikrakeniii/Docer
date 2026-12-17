@@ -4,6 +4,17 @@ const pool = require('./db');
 const app = express();
 app.use(express.json());
 
+// Логируем каждый запрос: метод, путь, статус, время ответа.
+// Пишем в stdout — именно его Docker собирает в `docker compose logs`.
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on('finish', () => {
+    if (req.path === '/health') return; // healthcheck каждые 5 с — не засоряем лог
+    console.log(`${req.method} ${req.originalUrl} -> ${res.statusCode} (${Date.now() - start} ms)`);
+  });
+  next();
+});
+
 // Проверка, что сам процесс жив (не трогает БД).
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 

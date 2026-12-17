@@ -38,6 +38,17 @@ cp .env.example .env    # и отредактировать .env
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | учётка и имя базы; те же значения передаются приложению как `DB_USER` / `DB_PASSWORD` / `DB_NAME` | `notes` / `notes_password` / `notes` |
 | `APP_PORT` | порт на компьютере, куда публикуется приложение | `8080` |
 
+### Логи
+
+Приложение пишет каждый запрос в stdout (`POST /notes -> 201 (17 ms)`), запросы `/health` не логируются.
+
+```bash
+docker compose logs app            # логи только приложения
+docker compose logs --tail 20 app  # последние 20 строк
+docker compose logs -f app         # следить в реальном времени (Ctrl+C — выход)
+docker compose logs -t --since 5m db  # логи БД за 5 минут с метками времени
+```
+
 ## API
 
 | Метод | Путь | Описание |
