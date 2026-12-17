@@ -41,7 +41,7 @@ services:
       <<: *db-env
       APP_PORT: 3000
     ports:
-      - "${APP_PORT:-3000}:3000"   # публикуем на компьютер только порт приложения
+      - "${APP_PORT:-8080}:3000"   # публикуем на компьютер только порт приложения
     depends_on:
       db:
         condition: service_healthy
