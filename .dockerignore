@@ -1,0 +1,21 @@
+# Git и служебное
+.git
+.gitignore
+
+# Генерируется на машине разработчика
+node_modules
+npm-debug.log*
+coverage
+
+# Локальные настройки и секреты
+.env
+.env.*
+!.env.example
+.vscode
+.idea
+
+# Docker-файлы и документация не нужны внутри образа
+Dockerfile
+.dockerignore
+compose.yaml
+README.md
