@@ -53,6 +53,14 @@ services:
       timeout: 3s
       retries: 10
     restart: unless-stopped
+    # Режим разработки: docker compose watch
+    develop:
+      watch:
+        - action: sync+restart   # правка кода -> скопировать в контейнер и перезапустить процесс
+          path: ./src
+          target: /app/src
+        - action: rebuild        # правка зависимостей -> пересобрать образ
+          path: package.json
 
 volumes:
   db-data:

@@ -1,3 +1,4 @@
+const path = require('path');
 const express = require('express');
 const pool = require('./db');
 
@@ -14,6 +15,9 @@ app.use((req, res, next) => {
   });
   next();
 });
+
+// Веб-страница с заметками: http://localhost:8080/
+app.use(express.static(path.join(__dirname, 'public')));
 
 // Проверка, что сам процесс жив (не трогает БД).
 app.get('/health', (req, res) => res.json({ status: 'ok' }));

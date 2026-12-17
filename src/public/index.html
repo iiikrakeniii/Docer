@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Заметки</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; background: #f4f5f7; color: #222; margin: 0; }
+    main { max-width: 640px; margin: 40px auto; padding: 0 16px; }
+    h1 { margin: 0 0 4px; }
+    .sub { color: #666; margin: 0 0 24px; font-size: 14px; }
+    form { background: #fff; padding: 16px; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); display: grid; gap: 10px; }
+    input, textarea { font: inherit; padding: 8px 10px; border: 1px solid #ccc; border-radius: 6px; width: 100%; }
+    textarea { min-height: 70px; resize: vertical; }
+    button { font: inherit; padding: 9px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    .note { background: #fff; padding: 12px 16px; border-radius: 10px; margin-top: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .note h3 { margin: 0 0 4px; font-size: 16px; }
+    .note p { margin: 0 0 6px; white-space: pre-wrap; }
+    .meta { color: #888; font-size: 12px; }
+    .error { background: #fee2e2; color: #991b1b; padding: 10px 14px; border-radius: 8px; margin-top: 12px; }
+    .empty { color: #888; text-align: center; margin-top: 24px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Заметки</h1>
+  <p class="sub">Node.js + PostgreSQL в Docker Compose</p>
+
+  <form id="form">
+    <input id="title" placeholder="Заголовок" required maxlength="200">
+    <textarea id="body" placeholder="Текст заметки"></textarea>
+    <button type="submit">Добавить</button>
+  </form>
+
+  <div id="error"></div>
+  <div id="list"></div>
+</main>
+
+<script>
+  const list = document.getElementById('list');
+  const errorBox = document.getElementById('error');
+
+  function showError(msg) {
+    errorBox.innerHTML = msg ? `<div class="error"></div>` : '';
+    if (msg) errorBox.firstChild.textContent = msg;
+  }
+
+  function renderNote(n) {
+    const el = document.createElement('div');
+    el.className = 'note';
+    const h = document.createElement('h3');
+    h.textContent = `#${n.id} ${n.title}`;
+    const p = document.createElement('p');
+    p.textContent = n.body;
+    const m = document.createElement('div');
+    m.className = 'meta';
+    m.textContent = new Date(n.created_at).toLocaleString('ru-RU');
+    el.append(h, p, m);
+    return el;
+  }
+
+  async function load() {
+    const res = await fetch('/notes');
+    const data = await res.json();
+    if (!res.ok) return showError(`База недоступна: ${data.detail || res.status}`);
+    showError('');
+    list.replaceChildren(...data.reverse().map(renderNote));
+    if (data.length === 0) list.innerHTML = '<p class="empty">Пока нет заметок</p>';
+  }
+
+  document.getElementById('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await fetch('/notes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: document.getElementById('title').value,
+        body: document.getElementById('body').value,
+      }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return showError(`Не удалось сохранить: ${data.detail || data.error || res.status}`);
+    }
+    e.target.reset();
+    load();
+  });
+
+  load();
+</script>
+</body>
+</html>

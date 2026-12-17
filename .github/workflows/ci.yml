@@ -1,0 +1,43 @@
+name: CI
+
+# Запускать при каждом push и pull request
+on: [push, pull_request]
+
+jobs:
+  compose-test:
+    runs-on: ubuntu-latest   # чистая машина GitHub, Docker и Compose уже установлены
+    steps:
+      - name: Клонировать репозиторий
+        uses: actions/checkout@v4
+
+      - name: Запустить проект (та же команда, что у преподавателя)
+        run: docker compose up -d --build --wait
+
+      - name: Состояние сервисов
+        run: docker compose ps -a
+
+      - name: Создать запись
+        run: |
+          curl -fsS -X POST localhost:8080/notes \
+            -H 'Content-Type: application/json' \
+            -d '{"title":"from CI","body":"created by GitHub Actions"}'
+
+      - name: Прочитать запись
+        run: curl -fsS localhost:8080/notes | tee /dev/stderr | grep -q '"from CI"'
+
+      - name: Веб-страница открывается
+        run: curl -fsS localhost:8080/ | grep -q '<title>'
+
+      - name: Данные переживают пересоздание контейнеров
+        run: |
+          docker compose down
+          docker compose up -d --wait
+          curl -fsS localhost:8080/notes | grep -q '"from CI"'
+
+      - name: Логи приложения
+        if: always()
+        run: docker compose logs --tail 50
+
+      - name: Убрать за собой
+        if: always()
+        run: docker compose down -v

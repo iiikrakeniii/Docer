@@ -1,5 +1,7 @@
 # Notes API — воспроизводимое окружение в Docker
 
+[![CI](https://github.com/iiikrakeniii/Docer/actions/workflows/ci.yml/badge.svg)](https://github.com/iiikrakeniii/Docer/actions/workflows/ci.yml)
+
 Небольшой сервис заметок с HTTP API: **Node.js 22 + Express + PostgreSQL 17**.
 Приложение написано специально для этой работы (минимальный CRUD: создать и прочитать заметку).
 
@@ -37,6 +39,44 @@ cp .env.example .env    # и отредактировать .env
 |---|---|---|
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | учётка и имя базы; те же значения передаются приложению как `DB_USER` / `DB_PASSWORD` / `DB_NAME` | `notes` / `notes_password` / `notes` |
 | `APP_PORT` | порт на компьютере, куда публикуется приложение | `8080` |
+
+### Веб-страница
+
+После запуска откройте http://localhost:8080/: там список заметок и форма для добавления. Страница работает через тот же API (`GET /notes`, `POST /notes`).
+
+### Режим разработки: `docker compose watch`
+
+```bash
+docker compose watch
+```
+
+Compose следит за файлами (секция `develop.watch` в `compose.yaml`):
+- изменения в `src/` копируются в работающий контейнер, процесс перезапускается (`sync+restart`), образ не пересобирается;
+- изменение `package.json` вызывает полную пересборку образа (`rebuild`).
+
+Проверка: правка ответа `/health` в `src/server.js` подхватилась без ручной пересборки:
+
+```
+Watch enabled
+Syncing service "app" after 2 changes were detected
+ Container praktika-7-app-1 Restarting
+ Container praktika-7-app-1 Started
+```
+```
+{"status":"ok"}                    ← до правки
+{"status":"ok","watch":"works"}    ← через несколько секунд после сохранения файла
+```
+
+### CI (GitHub Actions)
+
+`.github/workflows/ci.yml` при каждом push на чистой машине GitHub:
+1. клонирует репозиторий и выполняет `docker compose up -d --build --wait`;
+2. создаёт запись через `POST /notes` и читает её через `GET /notes`;
+3. проверяет, что открывается веб-страница;
+4. делает `down` и `up` и проверяет, что запись сохранилась в томе;
+5. выводит логи и удаляет окружение (`down -v`).
+
+Это автоматическая версия эксперимента «Запуск из чистой копии». Статус показывает значок в начале README и вкладка **Actions**.
 
 ### Логи
 
@@ -221,5 +261,8 @@ db Up 6 seconds (healthy)
 └── src/
     ├── db.js        # пул подключений из env
     ├── migrate.js   # создание схемы
-    └── server.js    # HTTP API
+    ├── server.js    # HTTP API
+    └── public/
+        └── index.html   # веб-страница
+.github/workflows/ci.yml # автоматическая проверка на GitHub
 ```

@@ -19,3 +19,4 @@ Dockerfile
 .dockerignore
 compose.yaml
 README.md
+.github
