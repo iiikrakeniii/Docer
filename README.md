@@ -101,9 +101,9 @@ docker compose logs -t --since 5m db  # логи БД за 5 минут с ме�
 ## Что изменено для контейнеризации
 
 - Параметры подключения к БД читаются из переменных окружения (`src/db.js`), хост БД — `db`, имя сервиса в Compose.
-- Создание схемы вынесено в отдельный идемпотентный скрипт `src/migrate.js` (`CREATE TABLE IF NOT EXISTS`). Его запускает одноразовый сервис `migrate` перед стартом приложения.
-- Ошибки БД отдаются как HTTP 503 с текстом ошибки, а не роняют процесс. Обработчик `pool.on('error')` не даёт упасть приложению при обрыве соединений.
-- Добавлен `/health` для healthcheck контейнера.
+- Приложение при старте само создаёт схему (`ensureSchema()` в `src/server.js`, `CREATE TABLE IF NOT EXISTS`) и только потом начинает принимать HTTP-запросы. Операция идемпотентна: на пустом томе таблица создаётся, на существующем ничего не меняется. Если БД недоступна при старте, процесс завершается с кодом 1, и Docker перезапускает его (`restart: unless-stopped`).
+- Ошибки БД во время работы отдаются как HTTP 503 с текстом ошибки и не роняют процесс. Обработчик `pool.on('error')` не даёт упасть приложению при обрыве соединений.
+- Добавлен `/health` для healthcheck контейнера, а каждый запрос пишется в лог.
 
 ## Устройство
 
@@ -114,25 +114,26 @@ docker compose logs -t --since 5m db  # логи БД за 5 минут с ме�
 
 Почему правка исходника не переустанавливает зависимости: слой `RUN npm ci` зависит только от файлов, скопированных перед ним (манифестов). `src/` копируется последним, поэтому изменение кода инвалидирует только слой `COPY src`.
 
-Итоговый образ: `notes-api:latest`, 246 МБ. Внутри только `node_modules`, `package.json`, `src`. Нет `.git`, dev-зависимостей, кэша npm, Dockerfile и README.
+Итоговый образ: `notes-api:latest`, около 246 МБ. Внутри только `node_modules`, `package.json`, `src`. Нет `.git`, dev-зависимостей, кэша npm, Dockerfile и README.
 
 ### .dockerignore
 
-Исключает `.git`, `node_modules` (генерируется локально), `.env` и прочие локальные настройки (`.vscode`, `.idea`), а также файлы, которые не нужны в образе.
+Исключает `.git`, `.github`, `node_modules` (генерируется локально), `.env` и прочие локальные настройки (`.vscode`, `.idea`), а также файлы, которые не нужны в образе.
 
 ### compose.yaml
 
 | Сервис | Образ | Роль |
 |---|---|---|
 | `db` | `postgres:17-alpine` | СУБД. Данные в именованном томе `db-data`. Порт **не** публикуется, доступна только внутри сети проекта. Healthcheck: `pg_isready` |
-| `migrate` | собирается из Dockerfile | одноразово создаёт таблицу; стартует после того, как `db` стал `healthy` |
-| `app` | собирается из Dockerfile | API; стартует после `db: service_healthy` и `migrate: service_completed_successfully`. Публикует порт `8080 → 3000`. Свой healthcheck по `/health` |
+| `app` | собирается из Dockerfile | API и веб-страница. Стартует после `db: service_healthy`, при старте создаёт таблицу. Публикует порт `8080 → 3000`. Свой healthcheck по `/health` |
 
-Порядок при первом запуске с пустым томом: Postgres инициализирует кластер → healthcheck становится зелёным → `migrate` создаёт таблицу и завершается с кодом 0 → стартует `app` → `--wait` ждёт, пока `app` станет `healthy`.
+Порядок при первом запуске с пустым томом: Postgres инициализирует кластер → healthcheck `db` становится зелёным → стартует `app`, создаёт таблицу `notes` и открывает порт → healthcheck `app` зелёный → `--wait` завершается.
 
 ## Эксперименты
 
 Ниже фактический вывод (Docker 29.10.1, Compose v5.8.1, Windows 11 + Docker Desktop).
+Во время экспериментов порт 8080 был занят другой копией проекта, поэтому они запускались с `APP_PORT=8081`
+(`export APP_PORT=8081` в bash или `$env:APP_PORT=8081` в PowerShell). Это заодно показывает, что порт настраивается переменной окружения. По умолчанию используется 8080.
 
 ### 1. Запуск из чистой копии
 
@@ -140,28 +141,31 @@ docker compose logs -t --since 5m db  # логи БД за 5 минут с ме�
 git clone https://github.com/iiikrakeniii/Docer.git ../Praktika-7-clean
 cd ../Praktika-7-clean
 docker compose -p notes-clean up -d --build --wait
-docker compose -p notes-clean ps
-curl -s -X POST localhost:8080/notes -H 'Content-Type: application/json' -d '{"title":"First note","body":"hello from clean clone"}'
-curl -s localhost:8080/notes
+docker compose -p notes-clean ps -a
+curl -s -X POST localhost:8081/notes -H 'Content-Type: application/json' -d '{"title":"First note","body":"hello from clean clone"}'
+curl -s localhost:8081/notes
+docker compose -p notes-clean logs app
 ```
 
 ```
  Volume notes-clean_db-data Creating
  Volume notes-clean_db-data Created
  Container notes-clean-db-1 Healthy
- Container notes-clean-migrate-1 Exited
  Container notes-clean-app-1 Healthy
 
-app Up 6 seconds (healthy) 0.0.0.0:8080->3000/tcp
-db  Up 11 seconds (healthy) 5432/tcp
+app Up 6 seconds (healthy) 0.0.0.0:8081->3000/tcp
+db Up 11 seconds (healthy) 5432/tcp
 
-{"id":1,"title":"First note","body":"hello from clean clone","created_at":"2026-12-17T10:26:19.283Z"}
-[{"id":1,"title":"First note","body":"hello from clean clone","created_at":"2026-12-17T10:26:19.283Z"}]
+{"id":1,"title":"First note","body":"hello from clean clone","created_at":"2026-12-17T11:49:41.067Z"}
+[{"id":1,"title":"First note","body":"hello from clean clone","created_at":"2026-12-17T11:49:41.067Z"}]
 
-migrate-1  | migration: table "notes" is ready
+app-1  | schema: table "notes" is ready
+app-1  | notes-api listening on port 3000
+app-1  | POST /notes -> 201 (4 ms)
+app-1  | GET /notes -> 200 (2 ms)
 ```
 
-**Вывод.** Имя проекта `-p notes-clean` создаёт новый пустой том `notes-clean_db-data`. Одна команда поднимает БД, создаёт схему и запускает приложение. Запись создаётся и читается. У `db` порт 5432 не опубликован наружу (нет `0.0.0.0:`), у `app` опубликован 8080.
+**Вывод.** Имя проекта `-p notes-clean` создаёт новый пустой том `notes-clean_db-data`. Одна команда поднимает БД и приложение. Приложение создаёт таблицу (`schema: table "notes" is ready`) и только после этого начинает слушать порт. Запись создаётся и читается. У `db` порт 5432 не опубликован наружу (нет `0.0.0.0:`), у `app` опубликован.
 
 ### 2. Кэш сборки
 
@@ -172,12 +176,12 @@ docker build --progress=plain -t notes-api:cachetest .
 ```
 
 ```
-#10 [deps 3/4] COPY package.json package-lock.json ./
-#10 CACHED
-#11 [deps 4/4] RUN npm ci --omit=dev && npm cache clean --force
-#11 CACHED
-#9 [runtime 3/5] COPY --from=deps /app/node_modules ./node_modules
+#9 [deps 3/4] COPY package.json package-lock.json ./
 #9 CACHED
+#10 [deps 4/4] RUN npm ci --omit=dev && npm cache clean --force
+#10 CACHED
+#11 [runtime 3/5] COPY --from=deps /app/node_modules ./node_modules
+#11 CACHED
 #12 [runtime 4/5] COPY package.json ./
 #12 CACHED
 #13 [runtime 5/5] COPY src ./src
@@ -189,39 +193,39 @@ docker build --progress=plain -t notes-api:cachetest .
 ### 3. Пересоздание окружения
 
 ```bash
-docker compose up -d --wait
-curl -s -X POST localhost:8080/notes -H 'Content-Type: application/json' -d '{"title":"Persistent note","body":"must survive down"}'
+docker compose up -d --build --wait
+curl -s -X POST localhost:8081/notes -H 'Content-Type: application/json' -d '{"title":"Persistent note","body":"must survive down"}'
 docker compose down
 docker volume ls --filter name=praktika-7
 docker compose up -d --wait
-curl -s localhost:8080/notes
+curl -s localhost:8081/notes
 ```
 
 ```
-{"id":1,"title":"Persistent note","body":"must survive down","created_at":"2026-12-17T10:26:48.786Z"}
+{"id":4,"title":"Persistent note","body":"must survive down","created_at":"2026-12-17T11:50:12.024Z"}
 
  Container praktika-7-app-1 Removed
- Container praktika-7-migrate-1 Removed
  Container praktika-7-db-1 Removed
  Network praktika-7_default Removed
 
 DRIVER    VOLUME NAME
 local     praktika-7_db-data
 
-[{"id":1,"title":"Persistent note","body":"must survive down","created_at":"2026-12-17T10:26:48.786Z"}]
+[..., {"id":4,"title":"Persistent note","body":"must survive down","created_at":"2026-12-17T11:50:12.024Z"}]
 ```
 
-**Вывод.** `docker compose down` удалил контейнеры и сеть, но не тома. Данные сохранил именованный том **`praktika-7_db-data`** (`db-data` с префиксом имени проекта), смонтированный в `/var/lib/postgresql/data`. Повторная миграция ничего не сломала, потому что она идемпотентна. Данные удаляются только через `docker compose down -v`.
+**Вывод.** `docker compose down` удалил контейнеры и сеть, но не тома. Данные сохранил именованный том **`praktika-7_db-data`** (`db-data` с префиксом имени проекта), смонтированный в `/var/lib/postgresql/data`. При повторном старте `CREATE TABLE IF NOT EXISTS` ничего не трогает: таблица уже есть. Записи с `id` 1–3 остались от предыдущих запусков в том же томе. Данные удаляются только через `docker compose down -v`.
 
 ### 4. Недоступность СУБД
 
 ```bash
 docker compose stop db
-curl -s -w ' HTTP %{http_code}\n' localhost:8080/notes
+curl -s -w ' HTTP %{http_code}\n' localhost:8081/notes
 docker compose ps -a
-docker compose logs --tail 4 app
+docker compose logs --tail 3 app
 docker compose start db
-curl -s -w ' HTTP %{http_code}\n' localhost:8080/notes
+curl -s -o /dev/null -w 'HTTP %{http_code}\n' localhost:8081/notes
+docker compose ps
 ```
 
 ```
@@ -229,25 +233,33 @@ curl -s -w ' HTTP %{http_code}\n' localhost:8080/notes
 
 {"error":"database unavailable","detail":"getaddrinfo EAI_AGAIN db"} HTTP 503
 
-app Up 15 seconds (healthy)
+app Up 18 seconds (healthy)
 db Exited (0) 5 seconds ago
-migrate Exited (0) 16 seconds ago
 
 app-1  | pg pool error: terminating connection due to administrator command
 app-1  | GET /notes failed: getaddrinfo EAI_AGAIN db
+app-1  | GET /notes -> 503 (5005 ms)
 
  Container praktika-7-db-1 Started
  Container praktika-7-db-1 Healthy
 
-[{"id":1,"title":"Persistent note","body":"must survive down","created_at":"2026-12-17T10:26:48.786Z"}] HTTP 200
-app Up 23 seconds (healthy)
+HTTP 200
+app Up 25 seconds (healthy)
 db Up 6 seconds (healthy)
 ```
 
 **Вывод.**
 - **Симптом:** запрос к данным возвращает `HTTP 503` с `getaddrinfo EAI_AGAIN db`. Контейнер `db` остановлен, поэтому имя `db` не резолвится во внутреннем DNS Compose. `/health` при этом отвечает: процесс жив, недоступна только БД.
 - **Диагностика:** `docker compose ps -a` показывает `db Exited`. В `docker compose logs app` видно, что Postgres закрыл соединения (`terminating connection due to administrator command`) и следующий запрос упал.
-- **Восстановление:** `docker compose start db`. **Перезапуск приложения не нужен:** пул `pg` открывает новые соединения при следующем запросе. Аптайм `app` продолжал расти (15 s → 23 s), значит контейнер не перезапускался.
+- **Восстановление:** `docker compose start db`. **Перезапуск приложения не нужен:** пул `pg` открывает новые соединения при следующем запросе. Аптайм `app` продолжал расти (18 s → 25 s), значит контейнер не перезапускался.
+
+**Дополнительно: приложение стартует, когда БД выключена.** Если перезапустить `app` при остановленной `db`, создать схему не получится, и процесс завершится:
+
+```
+app-1  | schema init failed: getaddrinfo EAI_AGAIN db
+```
+
+Docker перезапускает контейнер по `restart: unless-stopped`. После `docker compose start db` очередная попытка проходит, `app` становится `healthy`, а запросы возвращают `HTTP 200`.
 
 ## Структура
 
@@ -258,11 +270,10 @@ db Up 6 seconds (healthy)
 ├── compose.yaml
 ├── .env.example
 ├── package.json / package-lock.json
-└── src/
-    ├── db.js        # пул подключений из env
-    ├── migrate.js   # создание схемы
-    ├── server.js    # HTTP API
-    └── public/
-        └── index.html   # веб-страница
-.github/workflows/ci.yml # автоматическая проверка на GitHub
+├── src/
+│   ├── db.js          # пул подключений из env
+│   ├── server.js      # HTTP API + создание схемы при старте
+│   └── public/
+│       └── index.html # веб-страница
+└── .github/workflows/ci.yml  # автоматическая проверка на GitHub
 ```
