@@ -65,5 +65,26 @@ app.post('/notes', async (req, res) => {
 // когда СУБД останавливают.
 pool.on('error', (err) => console.error('pg pool error:', err.message));
 
+// Создание схемы при старте. IF NOT EXISTS делает это безопасным при каждом
+// запуске: на пустом томе таблица создаётся, на существующем ничего не меняется.
+async function ensureSchema() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS notes (
+      id         SERIAL PRIMARY KEY,
+      title      TEXT NOT NULL,
+      body       TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `);
+  console.log('schema: table "notes" is ready');
+}
+
+// Сначала схема, потом HTTP-сервер: запрос не придёт раньше, чем появится таблица.
 const port = Number(process.env.APP_PORT || 3000);
-app.listen(port, () => console.log(`notes-api listening on port ${port}`));
+ensureSchema()
+  .then(() => app.listen(port, () => console.log(`notes-api listening on port ${port}`)))
+  .catch((err) => {
+    // Без схемы работать нельзя: выходим с ошибкой, Docker перезапустит контейнер.
+    console.error('schema init failed:', err.message);
+    process.exit(1);
+  });

@@ -17,36 +17,22 @@ services:
       retries: 20
       start_period: 5s
 
-  # Одноразовый сервис: создаёт схему и завершается
-  migrate:
+  # Приложение (при старте само создаёт таблицу, если её нет)
+  app:
     build: .
     image: notes-api:latest
-    command: ["node", "src/migrate.js"]
-    environment: &db-env
+    environment:
       DB_HOST: db              # имя сервиса СУБД = DNS-имя в сети проекта
       DB_PORT: 5432
       DB_USER: ${POSTGRES_USER:-notes}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-notes_password}
       DB_NAME: ${POSTGRES_DB:-notes}
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: "no"
-
-  # Приложение
-  app:
-    build: .
-    image: notes-api:latest
-    environment:
-      <<: *db-env
       APP_PORT: 3000
     ports:
       - "${APP_PORT:-8080}:3000"   # публикуем на компьютер только порт приложения
     depends_on:
       db:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
+        condition: service_healthy   # стартовать только когда БД принимает подключения
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 5s
