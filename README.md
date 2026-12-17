@@ -8,7 +8,7 @@
 Нужны только Git, Docker и Docker Compose.
 
 ```bash
-git clone <ссылка-на-репозиторий> notes-api
+git clone https://github.com/iiikrakeniii/Docer.git notes-api
 cd notes-api
 docker compose up -d --build --wait
 ```
@@ -86,7 +86,7 @@ cp .env.example .env    # и отредактировать .env
 ### 1. Запуск из чистой копии
 
 ```bash
-git clone <repo> ../Praktika-7-clean
+git clone https://github.com/iiikrakeniii/Docer.git ../Praktika-7-clean
 cd ../Praktika-7-clean
 docker compose -p notes-clean up -d --build --wait
 docker compose -p notes-clean ps
